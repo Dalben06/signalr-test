@@ -1,0 +1,9 @@
+**/.git
+**/.env
+**/.vs
+**/.vscode
+**/bin
+**/obj
+**/Dockerfile*
+publish
+README.md

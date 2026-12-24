@@ -1,0 +1,16 @@
+name: signalr-test
+
+services:
+  server:
+    image: signalr-test:local
+    build:
+      context: .
+      dockerfile: src/Server/Dockerfile
+    ports:
+      - "127.0.0.1:5080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8080/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
