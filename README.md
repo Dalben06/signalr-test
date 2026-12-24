@@ -1,35 +1,28 @@
 # SignalR Test
 
-Teste simples de comunicação em tempo real com SignalR em .NET 10.
+A .NET 10 smoke test for real-time communication. The ASP.NET Core server broadcasts a message every five seconds. The console client invokes the `/chat` hub every three seconds and logs the server's reply. The client negotiates normally and requires WebSockets.
 
-- `src/Server`: servidor ASP.NET Core, com o hub em `/chat`. Envia uma mensagem aleatória a todos os clientes a cada 5 s.
-- `src/Client`: aplicação de console. Envia uma mensagem aleatória a cada 3 s e mostra a confirmação do servidor.
+## Run locally
 
-## Rodar localmente
+Run the commands in separate terminals.
 
 ```sh
 dotnet run --project src/Server
-dotnet run --project src/Client   # em outro terminal
+dotnet run --project src/Client
 ```
 
-Ou o servidor em Docker: `docker compose up --build --detach --wait`.
+To start the server in Docker, run `docker compose up --build --detach --wait`. The Compose port is bound to loopback. `GET /health/ready` reports readiness and the source commit.
 
-`GET /health/ready` informa se o servidor está no ar e de qual commit ele foi gerado.
+## Prepare the private pilot
 
-## Publicar o servidor
+CI publishes the Linux amd64 server image to `ghcr.io/dalben06/signalr-test` after a successful push to `main`. Use the digest from the successful publish job for the pilot, then check the running commit at the origin's readiness endpoint. If the package requires authentication, use the host's read-only registry credential.
 
-Cada push na `main` que passa no CI publica a imagem `ghcr.io/dalben06/signalr-test`, com a tag do commit e a tag `dev`:
+On the Droplet, attach the server to the private container network shared with the Tunnel connector. Keep the readiness endpoint internal and configure the connector to verify the origin HTTPS certificate. Protect `runner-pilot.devdalben.com` with a Cloudflare Access **Service Auth** policy before routing `/chat` and `/chat/negotiate` to the hub. The hub handles synthetic messages and relies on Access for this transport smoke test. Application identity, method authorization, and application revocation require the Runner and Orchestrator integration.
+
+In the workstation session, load `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` from secure storage, then start the client.
 
 ```sh
-docker run --rm -p 8080:8080 ghcr.io/dalben06/signalr-test:dev
+dotnet run --project src/Client -- https://runner-pilot.devdalben.com
 ```
 
-Se houver um proxy na frente, ele precisa permitir WebSockets.
-
-## Apontar o cliente para o servidor publicado
-
-```sh
-dotnet run --project src/Client -- https://meu-servidor.com
-```
-
-O hub não tem autenticação: serve apenas para teste.
+Verify that the client connects, receives a broadcast, and logs an invocation reply. Run the client with both token values unset and then with an invalid token pair. In each case, connection should fail before the hub receives an invocation. With a valid token, restart the server and observe reconnection and a new reply. Record elapsed time and the deployed digest. Use a separate test credential to check how Access revocation affects a new connection and an existing socket.

@@ -1,9 +1,29 @@
 using System.Diagnostics;
+using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR.Client;
 
-// Uso: dotnet run --project src/Client -- https://meu-servidor.com
 var baseUrl = args.Length > 0 ? args[0] : "http://localhost:5080";
-var hubUrl = $"{baseUrl.TrimEnd('/')}/chat";
+if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var origin)
+    || (origin.Scheme != Uri.UriSchemeHttp && origin.Scheme != Uri.UriSchemeHttps)
+    || origin.AbsolutePath != "/"
+    || origin.Query.Length != 0
+    || origin.Fragment.Length != 0
+    || origin.UserInfo.Length != 0)
+{
+    Console.Error.WriteLine("Provide an HTTP or HTTPS server origin, without a path or credentials.");
+    return 2;
+}
+
+var hubUrl = new Uri(origin, "/chat");
+var clientId = Environment.GetEnvironmentVariable("CF_ACCESS_CLIENT_ID");
+var clientSecret = Environment.GetEnvironmentVariable("CF_ACCESS_CLIENT_SECRET");
+var hasClientId = !string.IsNullOrWhiteSpace(clientId);
+var hasClientSecret = !string.IsNullOrWhiteSpace(clientSecret);
+if (hasClientId != hasClientSecret || (hasClientId && origin.Scheme != Uri.UriSchemeHttps))
+{
+    Console.Error.WriteLine("Cloudflare Access requires both service token values and an HTTPS server origin.");
+    return 2;
+}
 
 string[] messages = ["Olá, servidor!", "Testando conexão", "Está me ouvindo?", "Mensagem aleatória", "Ping do cliente"];
 
@@ -11,7 +31,21 @@ using var cts = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 
 await using var connection = new HubConnectionBuilder()
-    .WithUrl(hubUrl)
+    .WithUrl(hubUrl, options =>
+    {
+        options.Transports = HttpTransportType.WebSockets;
+        if (hasClientId)
+        {
+            options.Headers["CF-Access-Client-Id"] = clientId!;
+            options.Headers["CF-Access-Client-Secret"] = clientSecret!;
+            options.HttpMessageHandlerFactory = handler =>
+            {
+                if (handler is HttpClientHandler httpHandler)
+                    httpHandler.AllowAutoRedirect = false;
+                return handler;
+            };
+        }
+    })
     .WithAutomaticReconnect()
     .Build();
 
